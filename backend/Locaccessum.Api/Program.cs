@@ -36,6 +36,7 @@ builder.Services.AddCors(o => o.AddDefaultPolicy(p => p
     .AllowAnyHeader()
     .AllowAnyMethod()));
 builder.Services.AddProblemDetails();
+builder.Services.AddHealthChecks().AddCheck<Locaccessum.Api.HealthChecks.DatabaseHealthCheck>("postgres");
 
 // Throttles unauthenticated credential-guessing against login/register: 10 attempts per client per
 // minute, shared between the two routes so one can't be used to dodge the other's limit. Keyed by
@@ -87,7 +88,7 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
-app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
+app.MapHealthChecks("/health");
 
 app.Run();
 

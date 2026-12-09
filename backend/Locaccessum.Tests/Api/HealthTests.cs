@@ -23,6 +23,15 @@ public class HealthTests(PostgresFixture fx) : IAsyncLifetime
         var client = _factory.CreateClient();
         var res = await client.GetAsync("/health");
         res.StatusCode.Should().Be(HttpStatusCode.OK);
-        (await res.Content.ReadAsStringAsync()).Should().Contain("ok");
+        (await res.Content.ReadAsStringAsync()).Should().Contain("Healthy");
+    }
+
+    [Fact]
+    public async Task Health_returns_200_when_db_is_reachable()
+    {
+        var client = _factory.CreateClient();
+        var res = await client.GetAsync("/health");
+        res.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await res.Content.ReadAsStringAsync()).Should().Contain("Healthy");
     }
 }
