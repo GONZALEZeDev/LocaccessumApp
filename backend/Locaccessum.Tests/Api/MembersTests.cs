@@ -30,6 +30,21 @@ public class MembersTests(PostgresFixture fx) : IntegrationTest(fx)
     }
 
     [Fact]
+    public async Task List_with_take_1_returns_one_item()
+    {
+        var (_, ownerToken) = await Register("owner-m8@x.io");
+        var invId = await CreateInventory(ownerToken, "Inv8");
+        await AddMemberAsync(invId, "m8@x.io", MembershipRole.Member);
+        var ownerClient = await AuthedClient(ownerToken);
+
+        var response = await ownerClient.GetAsync($"/api/inventories/{invId}/members?take=1");
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var members = await response.Content.ReadFromJsonAsync<List<MemberResponse>>();
+        members.Should().HaveCount(1);
+    }
+
+    [Fact]
     public async Task Admin_can_promote_member_to_admin()
     {
         var (_, ownerToken) = await Register("owner-m2@x.io");

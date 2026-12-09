@@ -25,6 +25,20 @@ public class InventoriesTests(PostgresFixture fx) : IntegrationTest(fx)
     }
 
     [Fact]
+    public async Task List_with_take_1_returns_one_item()
+    {
+        var (_, token) = await Register("owner-inv-take@x.io");
+        await CreateInventory(token, "AInv");
+        await CreateInventory(token, "BInv");
+        var client = await AuthedClient(token);
+
+        var list = await client.GetAsync("/api/inventories?take=1");
+        list.StatusCode.Should().Be(HttpStatusCode.OK);
+        var body = await list.Content.ReadFromJsonAsync<List<InventoryListItemResponse>>();
+        body.Should().HaveCount(1);
+    }
+
+    [Fact]
     public async Task Get_inventory_as_non_member_is_404()
     {
         var (_, owner) = await Register("o@x.io");

@@ -46,16 +46,20 @@ public class InventoriesController(LocaccessumDbContext db, ICurrentUser current
     }
 
     [HttpGet]
-    public async Task<IActionResult> List()
+    public async Task<IActionResult> List([FromQuery] int skip = 0, [FromQuery] int take = Paging.DefaultTake)
     {
+        var (s, t) = Paging.Clamp(skip, take);
+
         var items = await db.Memberships
             .Where(m => m.UserId == currentUser.Id)
+            .OrderBy(m => m.Inventory.Name)
             .Select(m => new InventoryListItemResponse(
                 m.Inventory.Id,
                 m.Inventory.Name,
                 m.Inventory.Description,
                 m.Role.ToString(),
                 db.Memberships.Count(x => x.InventoryId == m.InventoryId)))
+            .Skip(s).Take(t)
             .ToListAsync();
 
         return Ok(items);

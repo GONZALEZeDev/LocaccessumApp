@@ -138,6 +138,47 @@ public class InvitationsTests(PostgresFixture fx) : IntegrationTest(fx)
     }
 
     [Fact]
+    public async Task ListForInventory_with_take_1_returns_one_item()
+    {
+        var (_, ownerToken) = await Register("owner8@x.io");
+        var invId = await CreateInventory(ownerToken, "Team8");
+        var (_, invitee1Token) = await Register("invitee8a@x.io");
+        var me1 = await (await (await AuthedClient(invitee1Token)).GetAsync("/api/users/me")).Content.ReadFromJsonAsync<UserResponse>();
+        var (_, invitee2Token) = await Register("invitee8b@x.io");
+        var me2 = await (await (await AuthedClient(invitee2Token)).GetAsync("/api/users/me")).Content.ReadFromJsonAsync<UserResponse>();
+        var ownerClient = await AuthedClient(ownerToken);
+        await ownerClient.PostAsJsonAsync($"/api/inventories/{invId}/invitations", new { userCode = me1!.UserCode, role = "Member" });
+        await ownerClient.PostAsJsonAsync($"/api/inventories/{invId}/invitations", new { userCode = me2!.UserCode, role = "Member" });
+
+        var list = await ownerClient.GetAsync($"/api/inventories/{invId}/invitations?take=1");
+        list.StatusCode.Should().Be(HttpStatusCode.OK);
+        var body = await list.Content.ReadFromJsonAsync<List<InvitationResponse>>();
+        body.Should().HaveCount(1);
+    }
+
+    [Fact]
+    public async Task Mine_with_take_1_returns_one_item()
+    {
+        var (_, owner1Token) = await Register("owner9a@x.io");
+        var inv1Id = await CreateInventory(owner1Token, "Team9a");
+        var (_, owner2Token) = await Register("owner9b@x.io");
+        var inv2Id = await CreateInventory(owner2Token, "Team9b");
+        var (_, inviteeToken) = await Register("invitee9@x.io");
+        var inviteeClient = await AuthedClient(inviteeToken);
+        var me = await (await inviteeClient.GetAsync("/api/users/me")).Content.ReadFromJsonAsync<UserResponse>();
+
+        var owner1Client = await AuthedClient(owner1Token);
+        var owner2Client = await AuthedClient(owner2Token);
+        await owner1Client.PostAsJsonAsync($"/api/inventories/{inv1Id}/invitations", new { userCode = me!.UserCode, role = "Member" });
+        await owner2Client.PostAsJsonAsync($"/api/inventories/{inv2Id}/invitations", new { userCode = me.UserCode, role = "Member" });
+
+        var mine = await inviteeClient.GetAsync("/api/invitations?take=1");
+        mine.StatusCode.Should().Be(HttpStatusCode.OK);
+        var body = await mine.Content.ReadFromJsonAsync<List<InvitationResponse>>();
+        body.Should().HaveCount(1);
+    }
+
+    [Fact]
     public async Task Accept_creates_membership_with_invited_role()
     {
         var (_, ownerToken) = await Register("owner-acc1@x.io");

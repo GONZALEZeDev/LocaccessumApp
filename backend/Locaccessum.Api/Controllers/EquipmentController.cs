@@ -56,8 +56,10 @@ public class EquipmentController(LocaccessumDbContext db, ICurrentUser currentUs
     [HttpGet]
     [Route("api/inventories/{inventoryId:guid}/equipment")]
     [Authorize(Policy = InventoryPolicies.Member)]
-    public async Task<IActionResult> ListForInventory(Guid inventoryId, [FromQuery] bool grouped = false)
+    public async Task<IActionResult> ListForInventory(Guid inventoryId, [FromQuery] bool grouped = false, [FromQuery] int skip = 0, [FromQuery] int take = Paging.DefaultTake)
     {
+        var (s, t) = Paging.Clamp(skip, take);
+
         if (grouped)
         {
             var equipmentList = await db.Equipment
@@ -93,6 +95,7 @@ public class EquipmentController(LocaccessumDbContext db, ICurrentUser currentUs
                 e.Informations,
                 e.Status.ToString(),
                 e.CreatedAt))
+            .Skip(s).Take(t)
             .ToArrayAsync();
 
         return Ok(equipment);

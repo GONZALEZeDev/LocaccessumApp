@@ -15,12 +15,16 @@ public class MembersController(LocaccessumDbContext db) : ControllerBase
 {
     [HttpGet]
     [Authorize(Policy = InventoryPolicies.Member)]
-    public async Task<IActionResult> List(Guid inventoryId)
+    public async Task<IActionResult> List(Guid inventoryId, [FromQuery] int skip = 0, [FromQuery] int take = Paging.DefaultTake)
     {
+        var (s, t) = Paging.Clamp(skip, take);
+
         var members = await db.Memberships
             .Where(m => m.InventoryId == inventoryId)
             .Include(m => m.User)
+            .OrderBy(m => m.JoinedAt)
             .Select(m => new MemberResponse(m.UserId, m.User.DisplayName, m.User.UserCode, m.Role.ToString(), m.JoinedAt))
+            .Skip(s).Take(t)
             .ToListAsync();
 
         return Ok(members);

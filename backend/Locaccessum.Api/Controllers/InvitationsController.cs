@@ -80,8 +80,10 @@ public class InvitationsController(LocaccessumDbContext db, ICurrentUser current
 
     [HttpGet]
     [Authorize(Policy = InventoryPolicies.Admin)]
-    public async Task<IActionResult> ListForInventory(Guid inventoryId)
+    public async Task<IActionResult> ListForInventory(Guid inventoryId, [FromQuery] int skip = 0, [FromQuery] int take = Paging.DefaultTake)
     {
+        var (s, t) = Paging.Clamp(skip, take);
+
         var invitations = await db.Invitations
             .Where(i => i.InventoryId == inventoryId)
             .Include(i => i.Inventory)
@@ -95,6 +97,7 @@ public class InvitationsController(LocaccessumDbContext db, ICurrentUser current
                 i.Role.ToString(),
                 i.Status.ToString(),
                 i.CreatedAt))
+            .Skip(s).Take(t)
             .ToArrayAsync();
 
         return Ok(invitations);
@@ -102,8 +105,10 @@ public class InvitationsController(LocaccessumDbContext db, ICurrentUser current
 
     [HttpGet("/api/invitations")]
     [Authorize]
-    public async Task<IActionResult> Mine()
+    public async Task<IActionResult> Mine([FromQuery] int skip = 0, [FromQuery] int take = Paging.DefaultTake)
     {
+        var (s, t) = Paging.Clamp(skip, take);
+
         var invitations = await db.Invitations
             .Where(i => i.InvitedUserId == currentUser.Id && i.Status == InvitationStatus.Pending)
             .Include(i => i.Inventory)
@@ -117,6 +122,7 @@ public class InvitationsController(LocaccessumDbContext db, ICurrentUser current
                 i.Role.ToString(),
                 i.Status.ToString(),
                 i.CreatedAt))
+            .Skip(s).Take(t)
             .ToArrayAsync();
 
         return Ok(invitations);

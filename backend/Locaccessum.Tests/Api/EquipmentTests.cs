@@ -89,6 +89,21 @@ public class EquipmentTests(PostgresFixture fx) : IntegrationTest(fx)
     }
 
     [Fact]
+    public async Task ListForInventory_with_take_1_returns_one_item()
+    {
+        var (_, ownerToken) = await Register("owner-eq12@x.io");
+        var invId = await CreateInventory(ownerToken, "EqTeam12");
+        var ownerClient = await AuthedClient(ownerToken);
+        await ownerClient.PostAsJsonAsync($"/api/inventories/{invId}/equipment", new { name = "Perceuse", reference = "BOSCH-1" });
+        await ownerClient.PostAsJsonAsync($"/api/inventories/{invId}/equipment", new { name = "Scie", reference = "DEWALT-2" });
+
+        var res = await ownerClient.GetAsync($"/api/inventories/{invId}/equipment?take=1");
+        res.StatusCode.Should().Be(HttpStatusCode.OK);
+        var body = await res.Content.ReadFromJsonAsync<List<EquipmentResponse>>();
+        body.Should().HaveCount(1);
+    }
+
+    [Fact]
     public async Task Get_equipment_by_id_as_member_succeeds()
     {
         var (_, ownerToken) = await Register("owner-eq3@x.io");
