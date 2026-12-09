@@ -1,6 +1,7 @@
 # Locaccessum
 
 [![CI](https://github.com/GONZALEZeDev/LocaccessumApp/actions/workflows/ci.yml/badge.svg)](https://github.com/GONZALEZeDev/LocaccessumApp/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/GONZALEZeDev/LocaccessumApp)](https://github.com/GONZALEZeDev/LocaccessumApp/releases/latest)
 
 Système d'inventaire et de réservation de matériel partagé : s'inscrire, rejoindre un
 inventaire, et réserver des unités de matériel sans double réservation.
@@ -413,6 +414,8 @@ police mono), listes en lignes de registre plutôt qu'en cartes.
 <!-- English version below -->
 
 # Locaccessum
+
+[![Release](https://img.shields.io/github/v/release/GONZALEZeDev/LocaccessumApp)](https://github.com/GONZALEZeDev/LocaccessumApp/releases/latest)
 
 Shared-equipment inventory and booking system: register, join an inventory, and reserve
 equipment stacks without double-booking.
