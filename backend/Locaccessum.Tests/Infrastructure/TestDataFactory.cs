@@ -1,6 +1,7 @@
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.AspNetCore.Mvc.Testing;
 
 namespace Locaccessum.Tests.Infrastructure;
 
@@ -43,7 +44,7 @@ public static class TestDataFactory
 
     public static Task<HttpClient> ClientAsync(ApiFactory factory, string? token = null)
     {
-        var client = factory.CreateClient();
+        var client = factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = false });
         if (!string.IsNullOrEmpty(token))
         {
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);

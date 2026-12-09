@@ -34,7 +34,10 @@ builder.Services.AddAuthorizationBuilder()
 builder.Services.AddCors(o => o.AddDefaultPolicy(p => p
     .WithOrigins(builder.Configuration["Cors:FrontOrigin"] ?? "http://localhost:5173")
     .AllowAnyHeader()
-    .AllowAnyMethod()));
+    .AllowAnyMethod()
+    // Lets the SPA's cross-origin fetches carry the httpOnly auth cookie. Safe only because the
+    // origin above is an explicit allow-list entry, never a wildcard.
+    .AllowCredentials()));
 builder.Services.AddProblemDetails();
 builder.Services.AddHealthChecks().AddCheck<Locaccessum.Api.HealthChecks.DatabaseHealthCheck>("postgres");
 
@@ -93,6 +96,9 @@ if (app.Environment.IsDevelopment())
 app.UseExceptionHandler();
 app.UseSecurityHeaders();
 app.UseCors();
+// Double-submit CSRF check for cookie-authenticated mutating requests. Bearer-header-only requests
+// carry no access_token cookie and pass straight through.
+app.UseCsrfProtection();
 app.UseAuthentication();
 app.UseAuthorization();
 // After authentication so the "lookup" policy can partition on the user id, and after authorization

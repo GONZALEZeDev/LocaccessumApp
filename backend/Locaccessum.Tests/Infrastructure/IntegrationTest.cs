@@ -1,5 +1,6 @@
 using Locaccessum.Domain.Entities;
 using Locaccessum.Domain.Enums;
+using Microsoft.AspNetCore.Mvc.Testing;
 
 namespace Locaccessum.Tests.Infrastructure;
 
@@ -34,7 +35,11 @@ public abstract class IntegrationTest(PostgresFixture fixture) : IAsyncLifetime
     {
         await Factory.InitializeAsync();
         await Factory.ResetAsync();
-        Client = Factory.CreateClient();
+        // No cookie jar: login/register now also set the httpOnly access_token cookie, and a client
+        // that replayed it would make every later POST on this shared client a cookie-authenticated
+        // request subject to the CSRF double-submit check. Tests here exercise the Bearer-header flow;
+        // cookie-flow behavior is covered explicitly in AuthCookieTests.
+        Client = Factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = false });
     }
 
     public Task DisposeAsync() => ((IAsyncLifetime)Factory).DisposeAsync();

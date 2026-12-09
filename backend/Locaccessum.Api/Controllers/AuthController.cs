@@ -17,7 +17,8 @@ public class AuthController(
     LocaccessumDbContext db,
     IPasswordHasher hasher,
     IUserCodeGenerator codeGen,
-    IJwtTokenService jwt) : ControllerBase
+    IJwtTokenService jwt,
+    Microsoft.Extensions.Options.IOptions<JwtOptions> jwtOptions) : ControllerBase
 {
     [HttpPost("register")]
     [EnableRateLimiting("auth")]
@@ -52,6 +53,7 @@ public class AuthController(
         }
 
         var token = jwt.CreateToken(user.Id, user.Email);
+        AuthCookies.Set(Response, token, Request.IsHttps, TimeSpan.FromHours(jwtOptions.Value.LifetimeHours));
 
         return StatusCode(StatusCodes.Status201Created, new AuthResponse(token, user.Id, user.Email, user.DisplayName, user.UserCode));
     }
@@ -70,7 +72,15 @@ public class AuthController(
         }
 
         var token = jwt.CreateToken(user.Id, user.Email);
+        AuthCookies.Set(Response, token, Request.IsHttps, TimeSpan.FromHours(jwtOptions.Value.LifetimeHours));
 
         return Ok(new AuthResponse(token, user.Id, user.Email, user.DisplayName, user.UserCode));
+    }
+
+    [HttpPost("logout")]
+    public IActionResult Logout()
+    {
+        AuthCookies.Clear(Response);
+        return NoContent();
     }
 }

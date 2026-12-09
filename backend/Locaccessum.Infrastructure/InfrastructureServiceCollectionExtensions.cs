@@ -45,6 +45,20 @@ public static class InfrastructureServiceCollectionExtensions
                 ValidateLifetime = true,
                 ClockSkew = TimeSpan.FromMinutes(1)
             };
+            // The browser SPA authenticates via the httpOnly access_token cookie instead of a header.
+            // An explicit Authorization: Bearer header always wins; the cookie is only a fallback.
+            o.Events = new JwtBearerEvents
+            {
+                OnMessageReceived = context =>
+                {
+                    if (string.IsNullOrEmpty(context.Token) &&
+                        context.Request.Cookies.TryGetValue(AuthCookieNames.Token, out var cookieToken))
+                    {
+                        context.Token = cookieToken;
+                    }
+                    return Task.CompletedTask;
+                }
+            };
         });
 
         return services;
