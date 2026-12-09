@@ -22,13 +22,15 @@ export async function fetchUpcomingReservations(config: WorkerConfig): Promise<U
   return (await res.json()) as UpcomingReservation[];
 }
 
-export async function markReminderSent(config: WorkerConfig, reservationId: string): Promise<void> {
-  const url = `${config.apiBaseUrl}/api/internal/reservations/${reservationId}/reminder-sent`;
+export async function claimReminder(config: WorkerConfig, reservationId: string): Promise<boolean> {
+  const url = `${config.apiBaseUrl}/api/internal/reservations/${reservationId}/claim-reminder`;
   const res = await fetch(url, {
     method: 'POST',
     headers: { 'X-Internal-Api-Key': config.internalApiKey },
   });
+  if (res.status === 409) return false;
   if (!res.ok) {
-    throw new Error(`markReminderSent failed for ${reservationId}: ${res.status} ${res.statusText}`);
+    throw new Error(`claimReminder failed for ${reservationId}: ${res.status} ${res.statusText}`);
   }
+  return true;
 }

@@ -75,7 +75,7 @@ public class InternalReservationsTests(PostgresFixture fx) : IntegrationTest(fx)
     }
 
     [Fact]
-    public async Task Reminder_sent_is_idempotent()
+    public async Task ClaimReminder_second_concurrent_call_gets_409()
     {
         var (_, ownerToken) = await Register("owner-int2@x.io");
         var invId = await CreateInventory(ownerToken, "IntTeam2");
@@ -93,7 +93,7 @@ public class InternalReservationsTests(PostgresFixture fx) : IntegrationTest(fx)
             resId = reservation.Id;
         }
 
-        var req1 = new HttpRequestMessage(HttpMethod.Post, $"/api/internal/reservations/{resId}/reminder-sent");
+        var req1 = new HttpRequestMessage(HttpMethod.Post, $"/api/internal/reservations/{resId}/claim-reminder");
         req1.Headers.Add("X-Internal-Api-Key", "test-internal-key");
         (await Client.SendAsync(req1)).StatusCode.Should().Be(HttpStatusCode.NoContent);
 
@@ -102,18 +102,18 @@ public class InternalReservationsTests(PostgresFixture fx) : IntegrationTest(fx)
             firstSentAt = (await db.Reservations.SingleAsync(r => r.Id == resId)).ReminderSentAt;
         firstSentAt.Should().NotBeNull();
 
-        var req2 = new HttpRequestMessage(HttpMethod.Post, $"/api/internal/reservations/{resId}/reminder-sent");
+        var req2 = new HttpRequestMessage(HttpMethod.Post, $"/api/internal/reservations/{resId}/claim-reminder");
         req2.Headers.Add("X-Internal-Api-Key", "test-internal-key");
-        (await Client.SendAsync(req2)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await Client.SendAsync(req2)).StatusCode.Should().Be(HttpStatusCode.Conflict);
 
         await using var verifyDb = Fixture.NewDbContext();
         (await verifyDb.Reservations.SingleAsync(r => r.Id == resId)).ReminderSentAt.Should().Be(firstSentAt);
     }
 
     [Fact]
-    public async Task Reminder_sent_unknown_id_is_404()
+    public async Task ClaimReminder_unknown_id_returns_404()
     {
-        var req = new HttpRequestMessage(HttpMethod.Post, $"/api/internal/reservations/{Guid.NewGuid()}/reminder-sent");
+        var req = new HttpRequestMessage(HttpMethod.Post, $"/api/internal/reservations/{Guid.NewGuid()}/claim-reminder");
         req.Headers.Add("X-Internal-Api-Key", "test-internal-key");
         var res = await Client.SendAsync(req);
         res.StatusCode.Should().Be(HttpStatusCode.NotFound);

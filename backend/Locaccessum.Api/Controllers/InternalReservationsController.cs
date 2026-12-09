@@ -40,19 +40,17 @@ public class InternalReservationsController(LocaccessumDbContext db) : Controlle
         return Ok(items);
     }
 
-    [HttpPost("{id:guid}/reminder-sent")]
+    [HttpPost("{id:guid}/claim-reminder")]
     [Authorize(AuthenticationSchemes = "Internal", Policy = "InternalKey")]
-    public async Task<IActionResult> MarkReminderSent(Guid id)
+    public async Task<IActionResult> ClaimReminder(Guid id)
     {
-        var reservation = await db.Reservations.SingleOrDefaultAsync(r => r.Id == id);
-        if (reservation is null) return ApiProblem.NotFound("RESERVATION_NOT_FOUND", "Reservation not found.");
+        var affected = await db.Reservations
+            .Where(r => r.Id == id && r.ReminderSentAt == null)
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.ReminderSentAt, DateTimeOffset.UtcNow));
 
-        if (reservation.ReminderSentAt is null)
-        {
-            reservation.ReminderSentAt = DateTimeOffset.UtcNow;
-            await db.SaveChangesAsync();
-        }
+        if (affected == 1) return NoContent();
 
-        return NoContent();
+        var exists = await db.Reservations.AnyAsync(r => r.Id == id);
+        return exists ? Conflict() : ApiProblem.NotFound("RESERVATION_NOT_FOUND", "Reservation not found.");
     }
 }

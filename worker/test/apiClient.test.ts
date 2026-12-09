@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { fetchUpcomingReservations, markReminderSent } from '../src/apiClient.js';
+import { fetchUpcomingReservations, claimReminder } from '../src/apiClient.js';
 import type { WorkerConfig } from '../src/config.js';
 
 const config: WorkerConfig = {
@@ -39,21 +39,28 @@ describe('fetchUpcomingReservations', () => {
   });
 });
 
-describe('markReminderSent', () => {
-  it('POSTs to the reminder-sent endpoint with the API key header', async () => {
+describe('claimReminder', () => {
+  it('POSTs to the claim-reminder endpoint with the API key header', async () => {
     const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 204, statusText: 'No Content' });
     vi.stubGlobal('fetch', fetchMock);
 
-    await markReminderSent(config, 'r1');
+    const result = await claimReminder(config, 'r1');
 
     expect(fetchMock).toHaveBeenCalledWith(
-      'http://localhost:8080/api/internal/reservations/r1/reminder-sent',
+      'http://localhost:8080/api/internal/reservations/r1/claim-reminder',
       { method: 'POST', headers: { 'X-Internal-Api-Key': 'test-key' } },
     );
+    expect(result).toBe(true);
   });
 
-  it('throws a descriptive error on a non-OK response', async () => {
+  it('returns false on a 409 response', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 409, statusText: 'Conflict' }));
+    const result = await claimReminder(config, 'r1');
+    expect(result).toBe(false);
+  });
+
+  it('throws a descriptive error on a non-OK, non-409 response', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 404, statusText: 'Not Found' }));
-    await expect(markReminderSent(config, 'unknown')).rejects.toThrow(/404/);
+    await expect(claimReminder(config, 'unknown')).rejects.toThrow(/404/);
   });
 });
