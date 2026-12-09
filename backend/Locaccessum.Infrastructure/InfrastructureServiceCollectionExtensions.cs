@@ -17,8 +17,11 @@ public static class InfrastructureServiceCollectionExtensions
         var connectionString = configuration.GetConnectionString("Default")
             ?? throw new InvalidOperationException("Connection string 'Default' is not configured.");
 
-        services.AddDbContext<LocaccessumDbContext>(options =>
-            options.UseNpgsql(connectionString).UseSnakeCaseNamingConvention());
+        services.AddDbContextPool<LocaccessumDbContext>(options =>
+            options.UseNpgsql(connectionString, npgsql =>
+                npgsql.EnableRetryOnFailure(maxRetryCount: 3)
+                      .CommandTimeout(30))
+                   .UseSnakeCaseNamingConvention());
 
         services.AddOptions<JwtOptions>()
             .Bind(configuration.GetSection("Jwt"))

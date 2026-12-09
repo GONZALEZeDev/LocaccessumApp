@@ -46,95 +46,99 @@ public class ReservationBookingService(LocaccessumDbContext db)
             return new BookingResult.ValidationFailed("MISSING_TARGET", "Provide either equipmentId or both name and reference.");
         }
 
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
-
-        List<Equipment> candidates;
-        string lockName, lockReference;
-
-        if (req.EquipmentId is not null)
+        var strategy = db.Database.CreateExecutionStrategy();
+        return await strategy.ExecuteAsync(async Task<BookingResult> () =>
         {
-            var unit = await db.Equipment.SingleOrDefaultAsync(e => e.Id == req.EquipmentId.Value && e.InventoryId == inventoryId, ct);
-            if (unit is null)
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
+
+            List<Equipment> candidates;
+            string lockName, lockReference;
+
+            if (req.EquipmentId is not null)
+            {
+                var unit = await db.Equipment.SingleOrDefaultAsync(e => e.Id == req.EquipmentId.Value && e.InventoryId == inventoryId, ct);
+                if (unit is null)
+                {
+                    await tx.RollbackAsync(ct);
+                    return new BookingResult.EquipmentNotFound();
+                }
+
+                if (unit.Status != EquipmentStatus.Active)
+                {
+                    await tx.RollbackAsync(ct);
+                    return new BookingResult.ValidationFailed("UNIT_UNAVAILABLE", "This unit is not active.");
+                }
+
+                candidates = [unit];
+                lockName = unit.Name;
+                lockReference = unit.Reference;
+            }
+            else
+            {
+                candidates = await db.Equipment
+                    .Where(e => e.InventoryId == inventoryId && e.Name == req.Name && e.Reference == req.Reference && e.Status == EquipmentStatus.Active)
+                    .OrderBy(e => e.CreatedAt)
+                    .ToListAsync(ct);
+                lockName = req.Name!;
+                lockReference = req.Reference!;
+            }
+
+            if (candidates.Count == 0)
             {
                 await tx.RollbackAsync(ct);
-                return new BookingResult.EquipmentNotFound();
+                return new BookingResult.StackFull(0, 0);
             }
 
-            if (unit.Status != EquipmentStatus.Active)
+            var lockKey = $"{inventoryId}|{lockName}|{lockReference}";
+            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({lockKey}, 0))", ct);
+
+            Equipment? chosen = null;
+            var busy = 0;
+            foreach (var unit in candidates)
+            {
+                var clash = await db.Reservations.AnyAsync(r =>
+                    r.EquipmentId == unit.Id && r.Status == ReservationStatus.Confirmed &&
+                    r.StartsAt < req.EndsAt && r.EndsAt > req.StartsAt, ct);
+                if (!clash)
+                {
+                    chosen = unit;
+                    break;
+                }
+
+                busy++;
+            }
+
+            if (chosen is null)
             {
                 await tx.RollbackAsync(ct);
-                return new BookingResult.ValidationFailed("UNIT_UNAVAILABLE", "This unit is not active.");
+                return new BookingResult.StackFull(candidates.Count, busy);
             }
 
-            candidates = [unit];
-            lockName = unit.Name;
-            lockReference = unit.Reference;
-        }
-        else
-        {
-            candidates = await db.Equipment
-                .Where(e => e.InventoryId == inventoryId && e.Name == req.Name && e.Reference == req.Reference && e.Status == EquipmentStatus.Active)
-                .OrderBy(e => e.CreatedAt)
-                .ToListAsync(ct);
-            lockName = req.Name!;
-            lockReference = req.Reference!;
-        }
-
-        if (candidates.Count == 0)
-        {
-            await tx.RollbackAsync(ct);
-            return new BookingResult.StackFull(0, 0);
-        }
-
-        var lockKey = $"{inventoryId}|{lockName}|{lockReference}";
-        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({lockKey}, 0))", ct);
-
-        Equipment? chosen = null;
-        var busy = 0;
-        foreach (var unit in candidates)
-        {
-            var clash = await db.Reservations.AnyAsync(r =>
-                r.EquipmentId == unit.Id && r.Status == ReservationStatus.Confirmed &&
-                r.StartsAt < req.EndsAt && r.EndsAt > req.StartsAt, ct);
-            if (!clash)
+            var reservation = new Reservation
             {
-                chosen = unit;
-                break;
+                Id = Guid.CreateVersion7(),
+                EquipmentId = chosen.Id,
+                UserId = actingUserId,
+                StartsAt = req.StartsAt,
+                EndsAt = req.EndsAt,
+                Status = ReservationStatus.Confirmed,
+                CreatedAt = DateTimeOffset.UtcNow,
+                Note = TextSanitizer.StripHtmlTags(req.Note)
+            };
+            db.Reservations.Add(reservation);
+
+            try
+            {
+                await db.SaveChangesAsync(ct);
+            }
+            catch (DbUpdateException ex) when (ex.InnerException is Npgsql.PostgresException { SqlState: "23P01" })
+            {
+                await tx.RollbackAsync(ct);
+                return new BookingResult.StackFull(candidates.Count, candidates.Count);
             }
 
-            busy++;
-        }
-
-        if (chosen is null)
-        {
-            await tx.RollbackAsync(ct);
-            return new BookingResult.StackFull(candidates.Count, busy);
-        }
-
-        var reservation = new Reservation
-        {
-            Id = Guid.CreateVersion7(),
-            EquipmentId = chosen.Id,
-            UserId = actingUserId,
-            StartsAt = req.StartsAt,
-            EndsAt = req.EndsAt,
-            Status = ReservationStatus.Confirmed,
-            CreatedAt = DateTimeOffset.UtcNow,
-            Note = TextSanitizer.StripHtmlTags(req.Note)
-        };
-        db.Reservations.Add(reservation);
-
-        try
-        {
-            await db.SaveChangesAsync(ct);
-        }
-        catch (DbUpdateException ex) when (ex.InnerException is Npgsql.PostgresException { SqlState: "23P01" })
-        {
-            await tx.RollbackAsync(ct);
-            return new BookingResult.StackFull(candidates.Count, candidates.Count);
-        }
-
-        await tx.CommitAsync(ct);
-        return new BookingResult.Booked(reservation);
+            await tx.CommitAsync(ct);
+            return new BookingResult.Booked(reservation);
+        });
     }
 }
