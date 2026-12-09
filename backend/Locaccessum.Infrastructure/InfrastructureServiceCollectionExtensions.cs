@@ -47,11 +47,14 @@ public static class InfrastructureServiceCollectionExtensions
             };
             // The browser SPA authenticates via the httpOnly access_token cookie instead of a header.
             // An explicit Authorization: Bearer header always wins; the cookie is only a fallback.
+            // OnMessageReceived fires before the handler reads the Authorization header itself, so
+            // context.Token is empty here even when a header is present: check the header explicitly.
             o.Events = new JwtBearerEvents
             {
                 OnMessageReceived = context =>
                 {
                     if (string.IsNullOrEmpty(context.Token) &&
+                        string.IsNullOrEmpty(context.Request.Headers.Authorization) &&
                         context.Request.Cookies.TryGetValue(AuthCookieNames.Token, out var cookieToken))
                     {
                         context.Token = cookieToken;

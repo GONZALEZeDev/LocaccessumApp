@@ -49,6 +49,9 @@ public class ReservationBookingService(LocaccessumDbContext db)
         var strategy = db.Database.CreateExecutionStrategy();
         return await strategy.ExecuteAsync(async Task<BookingResult> () =>
         {
+            // The strategy re-runs this whole lambda on the same DbContext after a transient failure;
+            // drop anything the failed attempt left tracked (e.g. an Added Reservation) before retrying.
+            db.ChangeTracker.Clear();
             await using var tx = await db.Database.BeginTransactionAsync(ct);
 
             List<Equipment> candidates;

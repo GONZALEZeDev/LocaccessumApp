@@ -53,20 +53,44 @@ describe('apiFetch', () => {
     expect(fetchMock.mock.calls[0][1].headers['X-XSRF-TOKEN']).toBeUndefined();
   });
 
-  it('keeps credentials and the CSRF header on the retry attempt', async () => {
-    document.cookie = 'XSRF-TOKEN=abc123; path=/';
+  it('keeps credentials on the retry attempt of a GET', async () => {
     const fetchMock = vi
       .fn()
       .mockRejectedValueOnce(new TypeError('Failed to fetch'))
-      .mockResolvedValueOnce({ ok: true, status: 204, text: async () => '' });
+      .mockResolvedValueOnce({ ok: true, status: 200, text: async () => '{"ok":true}' });
     vi.stubGlobal('fetch', fetchMock);
 
-    await apiFetch('/api/whatever', { method: 'DELETE' });
+    await apiFetch('/api/whatever');
 
     expect(fetchMock).toHaveBeenCalledTimes(2);
     const [, retryOptions] = fetchMock.mock.calls[1];
     expect(retryOptions.credentials).toBe('include');
-    expect(retryOptions.headers['X-XSRF-TOKEN']).toBe('abc123');
+  });
+
+  it('does not retry a POST that fails, so a request the server may have processed is never resent', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce({ ok: true, status: 200, text: async () => '{"ok":true}' });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(apiFetch('/api/whatever', { method: 'POST' })).rejects.toBeInstanceOf(ApiError);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not retry a timed-out DELETE', async () => {
+    const fetchMock = vi.fn(
+      (_url: string, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            reject(new DOMException('The operation was aborted.', 'AbortError'));
+          });
+        }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(apiFetch('/api/whatever', { method: 'DELETE', timeoutMs: 20 })).rejects.toBeInstanceOf(ApiError);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('returns undefined for a 204 No Content response', async () => {

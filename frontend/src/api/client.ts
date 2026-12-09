@@ -53,11 +53,12 @@ export async function apiFetch<T>(
     ...(requestOptions.headers as Record<string, string> | undefined),
   };
   const method = (requestOptions.method ?? 'GET').toUpperCase();
-  if (method !== 'GET' && method !== 'HEAD') {
+  const isSafeMethod = method === 'GET' || method === 'HEAD';
+  if (!isSafeMethod) {
     const csrfToken = readCookie('XSRF-TOKEN');
     if (csrfToken) headers['X-XSRF-TOKEN'] = csrfToken;
   }
-  // Shared by the first attempt and the retry, so both carry the auth cookie and CSRF header.
+  // Shared by the first attempt and the retry, so both carry the auth cookie.
   const init: RequestInit = { ...requestOptions, headers, credentials: 'include' };
   const url = `${API_BASE_URL}${path}`;
 
@@ -65,6 +66,11 @@ export async function apiFetch<T>(
   try {
     res = await fetchOnce(url, init, timeoutMs);
   } catch {
+    // A failure (especially a timeout) does not mean the server never processed the request, so
+    // only safe methods are retried: resending a POST/PUT/PATCH/DELETE could duplicate its effect.
+    if (!isSafeMethod) {
+      throw new ApiError(0, 'Impossible de contacter le serveur. Vérifiez votre connexion.');
+    }
     try {
       await new Promise((r) => setTimeout(r, 300));
       res = await fetchOnce(url, init, timeoutMs);

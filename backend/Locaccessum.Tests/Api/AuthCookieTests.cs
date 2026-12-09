@@ -86,6 +86,31 @@ public class AuthCookieTests(PostgresFixture fx) : IntegrationTest(fx)
     }
 
     [Fact]
+    public async Task Explicit_Bearer_header_wins_over_the_access_token_cookie()
+    {
+        var (userAId, _) = await Register("cookie-precedence-a@x.io", Password);
+        var (userBId, userBToken) = await Register("cookie-precedence-b@x.io", Password);
+
+        // The client's cookie jar holds user A's access_token and XSRF-TOKEN cookies...
+        var client = CookieClient();
+        var login = await Login(client, "cookie-precedence-a@x.io");
+        login.StatusCode.Should().Be(HttpStatusCode.OK);
+        SetCookieFor(login, AuthCookieNames.Token).Should().NotBeNull();
+        SetCookieFor(login, AuthCookieNames.Csrf).Should().NotBeNull();
+
+        // ...but the request also carries an explicit Bearer header for user B.
+        client.DefaultRequestHeaders.Authorization =
+            new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", userBToken);
+        var res = await client.GetAsync("/api/users/me");
+
+        res.StatusCode.Should().Be(HttpStatusCode.OK);
+        var body = await res.Content.ReadFromJsonAsync<JsonElement>();
+        body.GetProperty("userId").GetGuid().Should().Be(userBId);
+        body.GetProperty("userId").GetGuid().Should().NotBe(userAId);
+        body.GetProperty("email").GetString().Should().Be("cookie-precedence-b@x.io");
+    }
+
+    [Fact]
     public async Task Mutating_request_with_cookie_but_no_csrf_header_is_rejected()
     {
         await Register("cookie-nocsrf@x.io", Password);
