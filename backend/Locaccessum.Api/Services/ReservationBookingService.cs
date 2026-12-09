@@ -92,21 +92,16 @@ public class ReservationBookingService(LocaccessumDbContext db)
             var lockKey = $"{inventoryId}|{lockName}|{lockReference}";
             await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({lockKey}, 0))", ct);
 
-            Equipment? chosen = null;
-            var busy = 0;
-            foreach (var unit in candidates)
-            {
-                var clash = await db.Reservations.AnyAsync(r =>
-                    r.EquipmentId == unit.Id && r.Status == ReservationStatus.Confirmed &&
-                    r.StartsAt < req.EndsAt && r.EndsAt > req.StartsAt, ct);
-                if (!clash)
-                {
-                    chosen = unit;
-                    break;
-                }
+            var candidateIds = candidates.Select(c => c.Id).ToList();
+            var busyIds = await db.Reservations
+                .Where(r => candidateIds.Contains(r.EquipmentId) && r.Status == ReservationStatus.Confirmed &&
+                            r.StartsAt < req.EndsAt && r.EndsAt > req.StartsAt)
+                .Select(r => r.EquipmentId)
+                .Distinct()
+                .ToListAsync(ct);
 
-                busy++;
-            }
+            var chosen = candidates.FirstOrDefault(c => !busyIds.Contains(c.Id));
+            var busy = busyIds.Count;
 
             if (chosen is null)
             {

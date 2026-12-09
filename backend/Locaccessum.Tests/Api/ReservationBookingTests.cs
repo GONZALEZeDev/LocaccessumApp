@@ -93,6 +93,64 @@ public class ReservationBookingTests(PostgresFixture fx) : IntegrationTest(fx)
     }
 
     [Fact]
+    public async Task With_three_units_two_busy_booking_picks_the_free_one()
+    {
+        var (_, ownerToken) = await Register("owner-rb3b@x.io");
+        var invId = await CreateInventory(ownerToken, "RbTeam3b");
+        var ownerClient = await AuthedClient(ownerToken);
+        var unit1 = await CreateEquipmentAsync(ownerClient, invId, "Cam", "C2");
+        var unit2 = await CreateEquipmentAsync(ownerClient, invId, "Cam", "C2");
+        var unit3 = await CreateEquipmentAsync(ownerClient, invId, "Cam", "C2");
+
+        var start = DateTimeOffset.UtcNow.AddDays(3);
+
+        // Fill two of the three units for the overlapping window.
+        var r1 = await ownerClient.PostAsJsonAsync($"/api/inventories/{invId}/reservations",
+            new { equipmentId = unit1, startsAt = start, endsAt = start.AddHours(2) });
+        r1.StatusCode.Should().Be(HttpStatusCode.Created);
+        var r2 = await ownerClient.PostAsJsonAsync($"/api/inventories/{invId}/reservations",
+            new { equipmentId = unit2, startsAt = start, endsAt = start.AddHours(2) });
+        r2.StatusCode.Should().Be(HttpStatusCode.Created);
+
+        // Third booking by stack (name/reference): only unit3 is free.
+        var r3 = await ownerClient.PostAsJsonAsync($"/api/inventories/{invId}/reservations",
+            new { name = "Cam", reference = "C2", startsAt = start.AddHours(1), endsAt = start.AddHours(3) });
+        r3.StatusCode.Should().Be(HttpStatusCode.Created);
+        var body3 = await r3.Content.ReadFromJsonAsync<ReservationResponse>();
+        body3!.EquipmentId.Should().Be(unit3);
+    }
+
+    [Fact]
+    public async Task With_three_units_all_busy_returns_409_STACK_FULL_with_UnitsBusy_three()
+    {
+        var (_, ownerToken) = await Register("owner-rb3c@x.io");
+        var invId = await CreateInventory(ownerToken, "RbTeam3c");
+        var ownerClient = await AuthedClient(ownerToken);
+        await CreateEquipmentAsync(ownerClient, invId, "Cam", "C3");
+        await CreateEquipmentAsync(ownerClient, invId, "Cam", "C3");
+        await CreateEquipmentAsync(ownerClient, invId, "Cam", "C3");
+
+        var start = DateTimeOffset.UtcNow.AddDays(3);
+
+        // Fill all three units for a wide overlapping window.
+        for (var i = 0; i < 3; i++)
+        {
+            var r = await ownerClient.PostAsJsonAsync($"/api/inventories/{invId}/reservations",
+                new { name = "Cam", reference = "C3", startsAt = start, endsAt = start.AddHours(4) });
+            r.StatusCode.Should().Be(HttpStatusCode.Created);
+        }
+
+        // Fourth booking overlapping the same range: no free unit left.
+        var r4 = await ownerClient.PostAsJsonAsync($"/api/inventories/{invId}/reservations",
+            new { name = "Cam", reference = "C3", startsAt = start.AddHours(1), endsAt = start.AddHours(2) });
+        r4.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        var body = await r4.Content.ReadFromJsonAsync<JsonElement>();
+        body.GetProperty("code").GetString().Should().Be("STACK_FULL");
+        body.GetProperty("unitsTotal").GetInt32().Should().Be(3);
+        body.GetProperty("unitsBusy").GetInt32().Should().Be(3);
+    }
+
+    [Fact]
     public async Task Touching_intervals_do_not_conflict()
     {
         var (_, ownerToken) = await Register("owner-rb4@x.io");
