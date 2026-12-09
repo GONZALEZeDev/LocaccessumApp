@@ -4,6 +4,7 @@ using Locaccessum.Api.Contracts.Users;
 using Locaccessum.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 
 namespace Locaccessum.Api.Controllers;
@@ -30,6 +31,7 @@ public class UsersController(LocaccessumDbContext db, ICurrentUser currentUser) 
     }
 
     [HttpGet("search")]
+    [EnableRateLimiting("lookup")]
     public async Task<IActionResult> Search([FromQuery] string? code)
     {
         if (string.IsNullOrWhiteSpace(code))

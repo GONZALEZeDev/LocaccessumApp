@@ -83,4 +83,48 @@ public class UserSearchTests(PostgresFixture fx) : IntegrationTest(fx)
         var body = await res.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
         body.GetProperty("code").GetString().Should().Be("CODE_REQUIRED");
     }
+
+    /// <summary>
+    /// Code enumeration guard: the "lookup" policy caps an authenticated caller at 30 searches per
+    /// minute, so the 31st rapid call must be rejected with 429 instead of hitting the database.
+    /// </summary>
+    [Fact]
+    public async Task Search_is_rate_limited_after_30_requests_per_minute()
+    {
+        var (_, callerToken) = await Register("search-ratelimit-caller@x.io");
+        var callerAuthed = await AuthedClient(callerToken);
+
+        for (var i = 1; i <= 30; i++)
+        {
+            var res = await callerAuthed.GetAsync("/api/users/search?code=LOCA-000000");
+            res.StatusCode.Should().Be(HttpStatusCode.NotFound, $"call {i} of 30 should reach the handler, not be throttled");
+        }
+
+        var last = await callerAuthed.GetAsync("/api/users/search?code=LOCA-000000");
+        last.StatusCode.Should().Be((HttpStatusCode)429, "call 31 exceeds the 30/min lookup limit");
+        var body = await last.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        body.GetProperty("code").GetString().Should().Be("RATE_LIMITED");
+    }
+
+    /// <summary>
+    /// Regression guard for the partition key: the "lookup" limiter must bucket by the authenticated
+    /// user id. If user A exhausts their limit, user B must still get a full quota. This only holds
+    /// when UseRateLimiter runs after UseAuthentication (otherwise every caller shares "anonymous").
+    /// </summary>
+    [Fact]
+    public async Task Search_rate_limit_is_per_user_not_shared_across_callers()
+    {
+        var (_, tokenA) = await Register("search-bucket-a@x.io");
+        var clientA = await AuthedClient(tokenA);
+        for (var i = 1; i <= 31; i++)
+        {
+            await clientA.GetAsync("/api/users/search?code=LOCA-000000");
+        }
+
+        var (_, tokenB) = await Register("search-bucket-b@x.io");
+        var clientB = await AuthedClient(tokenB);
+        var resB = await clientB.GetAsync("/api/users/search?code=LOCA-000000");
+
+        resB.StatusCode.Should().NotBe((HttpStatusCode)429, "user B has their own bucket and must not be blocked by user A");
+    }
 }

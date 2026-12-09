@@ -65,6 +65,16 @@ builder.Services.AddRateLimiter(options =>
             Window = TimeSpan.FromMinutes(1),
             QueueLimit = 0,
         }));
+    options.AddPolicy("lookup", httpContext => RateLimitPartition.GetFixedWindowLimiter(
+        // The JWT handler runs with MapInboundClaims = false, so the subject is the raw "sub" claim,
+        // not ClaimTypes.NameIdentifier (see CurrentUser, which reads "sub" the same way).
+        partitionKey: httpContext.User.FindFirstValue("sub") ?? "anonymous",
+        factory: _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = 30,
+            Window = TimeSpan.FromMinutes(1),
+            QueueLimit = 0,
+        }));
 });
 
 var app = builder.Build();
@@ -83,9 +93,11 @@ if (app.Environment.IsDevelopment())
 app.UseExceptionHandler();
 app.UseSecurityHeaders();
 app.UseCors();
-app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
+// After authentication so the "lookup" policy can partition on the user id, and after authorization
+// so unauthenticated 401s are not counted against any bucket.
+app.UseRateLimiter();
 
 app.MapControllers();
 app.MapHealthChecks("/health");
