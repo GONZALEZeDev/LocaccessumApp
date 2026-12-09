@@ -26,7 +26,7 @@ public class InvitationsController(LocaccessumDbContext db, ICurrentUser current
         }
 
         var normalized = req.UserCode.Trim().ToUpperInvariant();
-        var targetUser = await db.Users.SingleOrDefaultAsync(u => u.UserCode.ToUpper() == normalized);
+        var targetUser = await db.Users.SingleOrDefaultAsync(u => u.UserCode == normalized);
         if (targetUser is null)
         {
             return ApiProblem.NotFound("USER_NOT_FOUND", "No user with that code.");

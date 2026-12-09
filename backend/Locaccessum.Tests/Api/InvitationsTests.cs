@@ -33,6 +33,22 @@ public class InvitationsTests(PostgresFixture fx) : IntegrationTest(fx)
     }
 
     [Fact]
+    public async Task Create_invitation_with_lowercased_user_code_is_pending()
+    {
+        var (_, ownerToken) = await Register("owner-lc@x.io");
+        var invId = await CreateInventory(ownerToken, "TeamLower");
+        var (_, inviteeToken) = await Register("invitee-lc@x.io");
+        var inviteeClient = await AuthedClient(inviteeToken);
+        var me = await (await inviteeClient.GetAsync("/api/users/me")).Content.ReadFromJsonAsync<UserResponse>();
+        var ownerClient = await AuthedClient(ownerToken);
+
+        var res = await ownerClient.PostAsJsonAsync($"/api/inventories/{invId}/invitations", new { userCode = me!.UserCode.ToLowerInvariant(), role = "Member" });
+        res.StatusCode.Should().Be(HttpStatusCode.Created);
+        var body = await res.Content.ReadFromJsonAsync<InvitationResponse>();
+        body!.InvitedUserId.Should().Be(me.UserId);
+    }
+
+    [Fact]
     public async Task Duplicate_pending_invitation_is_409()
     {
         var (_, ownerToken) = await Register("owner2@x.io");

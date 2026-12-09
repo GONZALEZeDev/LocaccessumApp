@@ -36,7 +36,7 @@ public class UsersController(LocaccessumDbContext db, ICurrentUser currentUser) 
             return ApiProblem.Validation("CODE_REQUIRED", "The code query parameter is required.");
 
         var normalized = code.Trim().ToUpperInvariant();
-        var user = await db.Users.SingleOrDefaultAsync(u => u.UserCode.ToUpper() == normalized);
+        var user = await db.Users.SingleOrDefaultAsync(u => u.UserCode == normalized);
 
         if (user is null)
         {
