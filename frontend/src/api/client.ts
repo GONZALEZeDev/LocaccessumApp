@@ -38,7 +38,22 @@ export class ApiError extends Error {
   }
 }
 
-export async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
+const DEFAULT_TIMEOUT_MS = 10_000;
+
+async function fetchOnce(url: string, init: RequestInit, timeoutMs: number): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function apiFetch<T>(
+  path: string,
+  options: RequestInit & { timeoutMs?: number } = {},
+): Promise<T> {
   const token = getToken();
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -46,7 +61,17 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
   };
   if (token) headers.Authorization = `Bearer ${token}`;
 
-  const res = await fetch(`${API_BASE_URL}${path}`, { ...options, headers });
+  let res: Response;
+  try {
+    res = await fetchOnce(`${API_BASE_URL}${path}`, { ...options, headers }, options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+  } catch {
+    try {
+      await new Promise((r) => setTimeout(r, 300));
+      res = await fetchOnce(`${API_BASE_URL}${path}`, { ...options, headers }, options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+    } catch {
+      throw new ApiError(0, 'Impossible de contacter le serveur. Vérifiez votre connexion.');
+    }
+  }
 
   if (res.status === 204) {
     return undefined as T;

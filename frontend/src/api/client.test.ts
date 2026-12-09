@@ -95,4 +95,35 @@ describe('apiFetch', () => {
 
     await expect(apiFetch('/api/users/me')).rejects.toBeInstanceOf(ApiError);
   });
+
+  it('aborts and throws after the request takes too long', async () => {
+    // Mimic real fetch: the returned promise never settles on its own, but rejects
+    // once the AbortController tied to the timeout fires its abort signal.
+    const fetchMock = vi.fn(
+      (_url: string, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            reject(new DOMException('The operation was aborted.', 'AbortError'));
+          });
+        }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(apiFetch('/api/whatever', { timeoutMs: 20 })).rejects.toBeInstanceOf(ApiError);
+    // One initial attempt plus one retry, each aborted after the short timeout.
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('retries once on a network failure then succeeds', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce({ ok: true, status: 200, text: async () => '{"ok":true}' });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const result = await apiFetch('/api/whatever');
+
+    expect(result).toEqual({ ok: true });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
 });
