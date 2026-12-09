@@ -1,44 +1,72 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { apiFetch, ApiError, getToken, setToken, clearToken } from './client';
+import { apiFetch, ApiError } from './client';
+
+function clearXsrfCookie() {
+  document.cookie = 'XSRF-TOKEN=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/';
+}
 
 beforeEach(() => {
-  localStorage.clear();
+  clearXsrfCookie();
 });
 
 afterEach(() => {
   vi.unstubAllGlobals();
-});
-
-describe('token helpers', () => {
-  it('round-trips a token through localStorage under one key', () => {
-    expect(getToken()).toBeNull();
-    setToken('abc123');
-    expect(getToken()).toBe('abc123');
-    clearToken();
-    expect(getToken()).toBeNull();
-  });
+  clearXsrfCookie();
 });
 
 describe('apiFetch', () => {
-  it('does not send an Authorization header when no token is stored', async () => {
+  it('includes credentials on every request', async () => {
     const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200, text: async () => '{"ok":true}' });
     vi.stubGlobal('fetch', fetchMock);
 
     await apiFetch('/api/whatever');
 
-    const [, options] = fetchMock.mock.calls[0];
-    expect(options.headers.Authorization).toBeUndefined();
+    expect(fetchMock.mock.calls[0][1].credentials).toBe('include');
   });
 
-  it('sends the Bearer token from localStorage when present', async () => {
-    setToken('abc123');
+  it('never sends an Authorization header', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200, text: async () => '{"ok":true}' });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await apiFetch('/api/whatever', { method: 'POST' });
+
+    expect(fetchMock.mock.calls[0][1].headers.Authorization).toBeUndefined();
+  });
+
+  it('attaches X-XSRF-TOKEN on a POST when the cookie is present', async () => {
+    document.cookie = 'XSRF-TOKEN=abc123; path=/';
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200, text: async () => '{"ok":true}' });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await apiFetch('/api/whatever', { method: 'POST' });
+
+    expect(fetchMock.mock.calls[0][1].headers['X-XSRF-TOKEN']).toBe('abc123');
+  });
+
+  it('does not attach X-XSRF-TOKEN on a GET', async () => {
+    document.cookie = 'XSRF-TOKEN=abc123; path=/';
     const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200, text: async () => '{"ok":true}' });
     vi.stubGlobal('fetch', fetchMock);
 
     await apiFetch('/api/whatever');
 
-    const [, options] = fetchMock.mock.calls[0];
-    expect(options.headers.Authorization).toBe('Bearer abc123');
+    expect(fetchMock.mock.calls[0][1].headers['X-XSRF-TOKEN']).toBeUndefined();
+  });
+
+  it('keeps credentials and the CSRF header on the retry attempt', async () => {
+    document.cookie = 'XSRF-TOKEN=abc123; path=/';
+    const fetchMock = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce({ ok: true, status: 204, text: async () => '' });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await apiFetch('/api/whatever', { method: 'DELETE' });
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const [, retryOptions] = fetchMock.mock.calls[1];
+    expect(retryOptions.credentials).toBe('include');
+    expect(retryOptions.headers['X-XSRF-TOKEN']).toBe('abc123');
   });
 
   it('returns undefined for a 204 No Content response', async () => {

@@ -1,16 +1,10 @@
-const TOKEN_KEY = 'locaccessum_token';
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8080';
 
-export function getToken(): string | null {
-  return localStorage.getItem(TOKEN_KEY);
-}
-
-export function setToken(token: string): void {
-  localStorage.setItem(TOKEN_KEY, token);
-}
-
-export function clearToken(): void {
-  localStorage.removeItem(TOKEN_KEY);
+// The JWT itself lives in an httpOnly `access_token` cookie the browser sends automatically
+// (credentials: 'include'); only the non-httpOnly XSRF-TOKEN cookie is readable here.
+function readCookie(name: string): string | null {
+  const match = document.cookie.match(new RegExp(`(?:^|; )${name}=([^;]*)`));
+  return match ? decodeURIComponent(match[1]) : null;
 }
 
 type UnauthorizedListener = () => void;
@@ -23,7 +17,6 @@ export function onUnauthorized(listener: UnauthorizedListener): () => void {
 }
 
 function notifyUnauthorized(): void {
-  clearToken();
   unauthorizedListeners.forEach((listener) => listener());
 }
 
@@ -54,20 +47,27 @@ export async function apiFetch<T>(
   path: string,
   options: RequestInit & { timeoutMs?: number } = {},
 ): Promise<T> {
-  const token = getToken();
+  const { timeoutMs = DEFAULT_TIMEOUT_MS, ...requestOptions } = options;
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
-    ...(options.headers as Record<string, string> | undefined),
+    ...(requestOptions.headers as Record<string, string> | undefined),
   };
-  if (token) headers.Authorization = `Bearer ${token}`;
+  const method = (requestOptions.method ?? 'GET').toUpperCase();
+  if (method !== 'GET' && method !== 'HEAD') {
+    const csrfToken = readCookie('XSRF-TOKEN');
+    if (csrfToken) headers['X-XSRF-TOKEN'] = csrfToken;
+  }
+  // Shared by the first attempt and the retry, so both carry the auth cookie and CSRF header.
+  const init: RequestInit = { ...requestOptions, headers, credentials: 'include' };
+  const url = `${API_BASE_URL}${path}`;
 
   let res: Response;
   try {
-    res = await fetchOnce(`${API_BASE_URL}${path}`, { ...options, headers }, options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+    res = await fetchOnce(url, init, timeoutMs);
   } catch {
     try {
       await new Promise((r) => setTimeout(r, 300));
-      res = await fetchOnce(`${API_BASE_URL}${path}`, { ...options, headers }, options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+      res = await fetchOnce(url, init, timeoutMs);
     } catch {
       throw new ApiError(0, 'Impossible de contacter le serveur. Vérifiez votre connexion.');
     }

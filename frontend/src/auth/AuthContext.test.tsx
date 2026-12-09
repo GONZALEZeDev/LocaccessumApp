@@ -1,18 +1,22 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import { AuthProvider, useAuth } from './AuthContext';
-import { getToken } from '../api/client';
 
 vi.mock('../api/auth', () => ({
   login: vi.fn(),
   register: vi.fn(),
+  logout: vi.fn(),
 }));
 vi.mock('../api/users', () => ({
   getMe: vi.fn(),
 }));
 
-import { login as apiLogin } from '../api/auth';
+import { login as apiLogin, logout as apiLogout } from '../api/auth';
 import { getMe } from '../api/users';
+
+const ALICE = {
+  userId: 'u1', email: 'a@x.io', displayName: 'Alice', userCode: 'AB12', createdAt: '2026-01-01T00:00:00Z',
+};
 
 function Probe() {
   const { user, loading, login, logout } = useAuth();
@@ -29,6 +33,7 @@ function Probe() {
 beforeEach(() => {
   localStorage.clear();
   vi.mocked(apiLogin).mockReset();
+  vi.mocked(apiLogout).mockReset();
   vi.mocked(getMe).mockReset();
 });
 
@@ -37,7 +42,9 @@ afterEach(() => {
 });
 
 describe('AuthProvider', () => {
-  it('starts with no user and loading=false when no token is stored', async () => {
+  it('starts with no user and loading=false when there is no session cookie', async () => {
+    vi.mocked(getMe).mockRejectedValue(new Error('401'));
+
     render(
       <AuthProvider>
         <Probe />
@@ -45,14 +52,26 @@ describe('AuthProvider', () => {
     );
     await waitFor(() => expect(screen.getByTestId('loading').textContent).toBe('false'));
     expect(screen.getByTestId('user').textContent).toBe('none');
+    expect(getMe).toHaveBeenCalledTimes(1);
   });
 
-  it('stores the token and hydrates the user on login', async () => {
+  it('restores the user on mount when the session cookie is valid', async () => {
+    vi.mocked(getMe).mockResolvedValue(ALICE);
+
+    render(
+      <AuthProvider>
+        <Probe />
+      </AuthProvider>,
+    );
+
+    await waitFor(() => expect(screen.getByTestId('user').textContent).toBe('Alice'));
+    expect(screen.getByTestId('loading').textContent).toBe('false');
+  });
+
+  it('hydrates the user on login without storing the token client-side', async () => {
+    vi.mocked(getMe).mockRejectedValueOnce(new Error('401')).mockResolvedValue(ALICE);
     vi.mocked(apiLogin).mockResolvedValue({
       token: 'tok-1', userId: 'u1', email: 'a@x.io', displayName: 'Alice', userCode: 'AB12',
-    });
-    vi.mocked(getMe).mockResolvedValue({
-      userId: 'u1', email: 'a@x.io', displayName: 'Alice', userCode: 'AB12', createdAt: '2026-01-01T00:00:00Z',
     });
 
     render(
@@ -65,29 +84,39 @@ describe('AuthProvider', () => {
     screen.getByText('login').click();
 
     await waitFor(() => expect(screen.getByTestId('user').textContent).toBe('Alice'));
-    expect(getToken()).toBe('tok-1');
+    expect(localStorage.length).toBe(0);
   });
 
-  it('clears the token and user on logout', async () => {
-    vi.mocked(apiLogin).mockResolvedValue({
-      token: 'tok-1', userId: 'u1', email: 'a@x.io', displayName: 'Alice', userCode: 'AB12',
-    });
-    vi.mocked(getMe).mockResolvedValue({
-      userId: 'u1', email: 'a@x.io', displayName: 'Alice', userCode: 'AB12', createdAt: '2026-01-01T00:00:00Z',
-    });
+  it('calls the logout endpoint and clears the user on logout', async () => {
+    vi.mocked(getMe).mockResolvedValue(ALICE);
+    vi.mocked(apiLogout).mockResolvedValue(undefined);
 
     render(
       <AuthProvider>
         <Probe />
       </AuthProvider>,
     );
-    await waitFor(() => expect(screen.getByTestId('loading').textContent).toBe('false'));
-    screen.getByText('login').click();
     await waitFor(() => expect(screen.getByTestId('user').textContent).toBe('Alice'));
 
     screen.getByText('logout').click();
 
     await waitFor(() => expect(screen.getByTestId('user').textContent).toBe('none'));
-    expect(getToken()).toBeNull();
+    expect(apiLogout).toHaveBeenCalledTimes(1);
+  });
+
+  it('still clears the user locally when the logout call fails', async () => {
+    vi.mocked(getMe).mockResolvedValue(ALICE);
+    vi.mocked(apiLogout).mockRejectedValue(new Error('network down'));
+
+    render(
+      <AuthProvider>
+        <Probe />
+      </AuthProvider>,
+    );
+    await waitFor(() => expect(screen.getByTestId('user').textContent).toBe('Alice'));
+
+    screen.getByText('logout').click();
+
+    await waitFor(() => expect(screen.getByTestId('user').textContent).toBe('none'));
   });
 });
